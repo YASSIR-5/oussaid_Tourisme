@@ -6,22 +6,35 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { getServiceById } from '@/data/services';
+import { getServiceById, getVariantById } from '@/data/services';
 import { Calendar, Users, Mail, Phone, User, ArrowLeft, MapPin, Plane } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { useTranslate } from '@/hooks/useTranslate';
 
 const Checkout = () => {
+  const { t } = useTranslate();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { toast } = useToast();
-  const service = getServiceById(id || '');
+
+  // Check if the ID is a variant ID
+  const variantData = getVariantById(id || '');
+  const service = variantData?.service || getServiceById(id || '');
+  const selectedVariant = variantData?.variant;
+
+  // Use variant price if available, otherwise use service price
+  const displayPrice = selectedVariant?.price || service?.price;
+  const displayDuration = selectedVariant?.duration || service?.duration;
   
   const [formData, setFormData] = useState({
     name: '',
     email: '',
     phone: '',
+    nationality: '',
     date: '',
     persons: '1',
+    adultsCount: '1',
+    childrenCount: '0',
     message: '',
     startDate: '',
     endDate: '',
@@ -30,7 +43,6 @@ const Checkout = () => {
     customFrom: '',
     customTo: '',
     flightNumber: '',
-    horseLabel: '',
   });
 
   const calculateDays = () => {
@@ -44,6 +56,41 @@ const Checkout = () => {
     return 0;
   };
 
+  const calculateTotalPrice = () => {
+    if (service?.priceVariants && service.priceVariants.length > 0) {
+      const adultPrice = service.priceVariants.find(v => v.label === 'Adult')?.priceNumeric || 0;
+      const childPrice = service.priceVariants.find(v => v.label.includes('Child'))?.priceNumeric || 0;
+
+      const adultsCount = parseInt(formData.adultsCount) || 1;
+      const childrenCount = parseInt(formData.childrenCount) || 0;
+
+      const total = (adultsCount * adultPrice) + (childrenCount * childPrice);
+      return total;
+    }
+    return null;
+  };
+
+  const getTotalPriceDisplay = () => {
+    const total = calculateTotalPrice();
+    if (total !== null) {
+      return `€${total} / ${total * 10}Dhs`;
+    }
+    return displayPrice;
+  };
+
+  const extractNumericPrice = (priceString: string): number => {
+    const match = priceString.match(/€(\d+(?:\.\d+)?)/);
+    return match ? parseFloat(match[1]) : 0;
+  };
+
+  const calculateRegularServiceTotal = (): string => {
+    const numericPrice = extractNumericPrice(displayPrice);
+    const personsCount = parseInt(formData.persons) || 1;
+    const total = numericPrice * personsCount;
+    const dhs = Math.round(total * 10);
+    return `€${total} / ${dhs}Dhs`;
+  };
+
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
@@ -55,25 +102,46 @@ const Checkout = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    // Validate required fields
+    if (!formData.name || !formData.email || !formData.phone || !formData.nationality) {
+      toast({
+        title: 'Missing Information',
+        description: 'Please fill in all required fields.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
-      const formSubmitUrl = 'https://formsubmit.co/aitaliyassir55@gmail.com';
-      
-      let bookingData;
+      const accessKey = import.meta.env.VITE_WEB3FORMS_ACCESS_KEY;
+      if (!accessKey) {
+        throw new Error('VITE_WEB3FORMS_ACCESS_KEY is missing');
+      }
+
+      // EMAIL CONFIGURATION: Web3Forms API integration
+      // All booking submissions are sent to office@oussaidtourisme.com
+      const web3formsApiUrl = 'https://api.web3forms.com/submit';
+
+      let bookingData: Record<string, any>;
+
+      const serviceTitle = selectedVariant ? `${service?.title} - ${selectedVariant.label}` : service?.title;
 
       if (service?.isRental) {
         bookingData = {
           name: formData.name,
           email: formData.email,
           phone: formData.phone,
+          nationality: formData.nationality,
           from: formData.startDate,
           to: formData.endDate,
           number_of_days: calculateDays(),
           message: formData.message,
-          service: service?.title,
-          price: service?.price,
-          _subject: `New Rental Booking: ${service?.title}`,
+          service: serviceTitle,
+          price: displayPrice,
+          _subject: `New Rental Booking: ${serviceTitle}`,
           _template: 'table',
         };
       } else if (service?.id === 'airport-transfer') {
@@ -81,53 +149,78 @@ const Checkout = () => {
           name: formData.name,
           email: formData.email,
           phone: formData.phone,
+          nationality: formData.nationality,
           date: formData.date,
           persons: formData.persons,
           from: formData.from === 'Custom' ? formData.customFrom : formData.from,
           to: formData.to === 'Custom' ? formData.customTo : formData.to,
           flight_number: formData.flightNumber,
-          reference_label: formData.horseLabel,
           message: formData.message,
-          service: service?.title,
-          price: service?.price,
-          _subject: `New Airport Transfer Booking: ${service?.title}`,
+          service: serviceTitle,
+          price: displayPrice,
+          _subject: `New Airport Transfer Booking: ${serviceTitle}`,
           _template: 'table',
         };
       } else {
+        const totalPrice = service?.priceVariants ? getTotalPriceDisplay() : displayPrice;
         bookingData = {
-          ...formData,
-          service: service?.title,
-          price: service?.price,
-          _subject: `New Booking: ${service?.title}`,
+          name: formData.name,
+          email: formData.email,
+          phone: formData.phone,
+          nationality: formData.nationality,
+          date: formData.date,
+          ...(service?.priceVariants ? {
+            adults: formData.adultsCount,
+            children: formData.childrenCount,
+            total_price: totalPrice,
+          } : {
+            persons: formData.persons,
+          }),
+          message: formData.message,
+          service: serviceTitle,
+          price: totalPrice,
+          _subject: `New Booking: ${serviceTitle}`,
           _template: 'table',
         };
       }
 
-      const response = await fetch(formSubmitUrl, {
+      const submissionData = {
+        access_key: accessKey,
+        email_to: 'office@oussaidtourisme.com',
+        subject: bookingData._subject || 'New Booking - Oussaid Tourism',
+        ...Object.fromEntries(
+          Object.entries(bookingData).filter(([key]) => !key.startsWith('_'))
+        ),
+      };
+
+      const response = await fetch(web3formsApiUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Accept': 'application/json',
         },
-        body: JSON.stringify(bookingData),
+        body: JSON.stringify(submissionData),
       });
 
-      if (response.ok) {
-        navigate('/thank-you');
+      const result = await response.json();
+
+      if (response.ok && result.success) {
+        navigate('/thank-you', { state: { bookingData } });
       } else {
+        console.error('Web3Forms response:', result);
         toast({
           title: 'Submission Error',
           description: 'There was a problem submitting your booking. Please try again.',
           variant: 'destructive',
         });
+        setIsSubmitting(false);
       }
     } catch (error) {
+      console.error('Booking submission error:', error);
       toast({
         title: 'Error',
         description: 'Failed to submit booking. Please try again or contact us directly.',
         variant: 'destructive',
       });
-    } finally {
       setIsSubmitting(false);
     }
   };
@@ -158,19 +251,19 @@ const Checkout = () => {
             <ArrowLeft className="w-4 h-4 mr-2" />
             Back
           </Button>
-          <h1 className="text-4xl font-bold mb-8">Complete Your Booking</h1>
+          <h1 className="text-4xl font-bold mb-8">{t('common.bookNow')}</h1>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
             {/* Booking Form */}
             <div className="lg:col-span-2">
               <Card>
                 <CardHeader>
-                  <CardTitle>Your Information</CardTitle>
+                  <CardTitle>{t('checkout.yourInfo') || 'Your Information'}</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <form onSubmit={handleSubmit} className="space-y-6">
                     <div className="space-y-2">
-                      <Label htmlFor="name">Full Name *</Label>
+                      <Label htmlFor="name">{t('common.name')} *</Label>
                       <div className="relative">
                         <User className="absolute left-3 top-3 w-5 h-5 text-muted-foreground" />
                         <Input
@@ -186,7 +279,7 @@ const Checkout = () => {
                     </div>
 
                     <div className="space-y-2">
-                      <Label htmlFor="email">Email Address *</Label>
+                      <Label htmlFor="email">{t('common.email')} *</Label>
                       <div className="relative">
                         <Mail className="absolute left-3 top-3 w-5 h-5 text-muted-foreground" />
                         <Input
@@ -203,7 +296,7 @@ const Checkout = () => {
                     </div>
 
                     <div className="space-y-2">
-                      <Label htmlFor="phone">Phone Number *</Label>
+                      <Label htmlFor="phone">{t('common.phone')} *</Label>
                       <div className="relative">
                         <Phone className="absolute left-3 top-3 w-5 h-5 text-muted-foreground" />
                         <Input
@@ -217,6 +310,18 @@ const Checkout = () => {
                           placeholder="+212 XXX XXX XXX"
                         />
                       </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label htmlFor="nationality">Nationality *</Label>
+                      <Input
+                        id="nationality"
+                        name="nationality"
+                        value={formData.nationality}
+                        onChange={handleChange}
+                        required
+                        placeholder="Enter your nationality"
+                      />
                     </div>
 
                     {service?.isRental ? (
@@ -384,54 +489,84 @@ const Checkout = () => {
                             />
                           </div>
                         </div>
-
-                        <div className="space-y-2">
-                          <Label htmlFor="horseLabel">Reference/Horse Label</Label>
-                          <Input
-                            id="horseLabel"
-                            name="horseLabel"
-                            value={formData.horseLabel}
-                            onChange={handleChange}
-                            placeholder="For tracking purposes"
-                          />
-                        </div>
                       </div>
                     ) : (
-                      <div className="grid grid-cols-2 gap-4">
-                        <div className="space-y-2">
-                          <Label htmlFor="date">Preferred Date *</Label>
-                          <div className="relative">
-                            <Calendar className="absolute left-3 top-3 w-5 h-5 text-muted-foreground" />
-                            <Input
-                              id="date"
-                              name="date"
-                              type="date"
-                              value={formData.date}
-                              onChange={handleChange}
-                              className="pl-10"
-                              required
-                              min={new Date().toISOString().split('T')[0]}
-                            />
+                      <div className="space-y-4">
+                        <div className="grid grid-cols-2 gap-4">
+                          <div className="space-y-2">
+                            <Label htmlFor="date">Preferred Date *</Label>
+                            <div className="relative">
+                              <Calendar className="absolute left-3 top-3 w-5 h-5 text-muted-foreground" />
+                              <Input
+                                id="date"
+                                name="date"
+                                type="date"
+                                value={formData.date}
+                                onChange={handleChange}
+                                className="pl-10"
+                                required
+                                min={new Date().toISOString().split('T')[0]}
+                              />
+                            </div>
                           </div>
+
+                          {service?.priceVariants ? (
+                            <div className="space-y-2">
+                              <Label htmlFor="adultsCount">Number of Adults *</Label>
+                              <div className="relative">
+                                <Users className="absolute left-3 top-3 w-5 h-5 text-muted-foreground" />
+                                <Input
+                                  id="adultsCount"
+                                  name="adultsCount"
+                                  type="number"
+                                  min="1"
+                                  max="20"
+                                  value={formData.adultsCount}
+                                  onChange={handleChange}
+                                  className="pl-10"
+                                  required
+                                />
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="space-y-2">
+                              <Label htmlFor="persons">Number of Persons *</Label>
+                              <div className="relative">
+                                <Users className="absolute left-3 top-3 w-5 h-5 text-muted-foreground" />
+                                <Input
+                                  id="persons"
+                                  name="persons"
+                                  type="number"
+                                  min="1"
+                                  max="20"
+                                  value={formData.persons}
+                                  onChange={handleChange}
+                                  className="pl-10"
+                                  required
+                                />
+                              </div>
+                            </div>
+                          )}
                         </div>
 
-                        <div className="space-y-2">
-                          <Label htmlFor="persons">Number of Persons *</Label>
-                          <div className="relative">
-                            <Users className="absolute left-3 top-3 w-5 h-5 text-muted-foreground" />
-                            <Input
-                              id="persons"
-                              name="persons"
-                              type="number"
-                              min="1"
-                              max="20"
-                              value={formData.persons}
-                              onChange={handleChange}
-                              className="pl-10"
-                              required
-                            />
+                        {service?.priceVariants && (
+                          <div className="space-y-2">
+                            <Label htmlFor="childrenCount">Number of Children (-7 years)</Label>
+                            <div className="relative">
+                              <Users className="absolute left-3 top-3 w-5 h-5 text-muted-foreground" />
+                              <Input
+                                id="childrenCount"
+                                name="childrenCount"
+                                type="number"
+                                min="0"
+                                max="20"
+                                value={formData.childrenCount}
+                                onChange={handleChange}
+                                className="pl-10"
+                              />
+                            </div>
                           </div>
-                        </div>
+                        )}
                       </div>
                     )}
 
@@ -463,27 +598,64 @@ const Checkout = () => {
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="aspect-video rounded-lg overflow-hidden">
-                    <img src={service.image} alt={service.title} className="w-full h-full object-cover" />
+                    <img src={service.image} alt={service.title} className="w-full h-full object-cover" loading="lazy" decoding="async" width="800" height="450" />
                   </div>
                   
                   <div>
-                    <h3 className="font-semibold text-lg mb-2">{service.title}</h3>
-                    <p className="text-sm text-muted-foreground">{service.shortDescription}</p>
+                    <h3 className="font-semibold text-lg mb-2">
+                      {selectedVariant ? `${service.title} - ${selectedVariant.label}` : service.title}
+                    </h3>
+                    <p className="text-sm text-muted-foreground">
+                      {selectedVariant?.description || service.shortDescription}
+                    </p>
                   </div>
 
                   <div className="space-y-2 pt-4 border-t">
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">Duration</span>
-                      <span className="font-medium">{service.duration}</span>
+                      <span className="font-medium">{displayDuration.split('|')[0].trim()}</span>
                     </div>
+                    {displayDuration.includes('Departure') && (
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Departure</span>
+                        <span className="font-medium">{displayDuration.split('Departure at ')[1]}</span>
+                      </div>
+                    )}
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">Location</span>
                       <span className="font-medium">{service.location}</span>
                     </div>
-                    <div className="flex justify-between items-center pt-4 border-t">
-                      <span className="font-semibold">Price per person</span>
-                      <span className="text-2xl font-bold text-primary">{service.price}</span>
-                    </div>
+
+                    {!service?.priceVariants && !service?.isRental && !selectedVariant && (
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Price per person</span>
+                        <span className="font-medium">{displayPrice}</span>
+                      </div>
+                    )}
+
+                    {service?.priceVariants ? (
+                      <div className="pt-4 border-t space-y-2">
+                        <div className="flex justify-between text-sm">
+                          <span className="text-muted-foreground">Adults ({formData.adultsCount}) × {service.priceVariants.find(v => v.label === 'Adult')?.price}</span>
+                          <span className="font-medium">€{(parseInt(formData.adultsCount) || 1) * (service.priceVariants.find(v => v.label === 'Adult')?.priceNumeric || 0)}</span>
+                        </div>
+                        {parseInt(formData.childrenCount) > 0 && (
+                          <div className="flex justify-between text-sm">
+                            <span className="text-muted-foreground">Children ({formData.childrenCount}) × {service.priceVariants.find(v => v.label.includes('Child'))?.price}</span>
+                            <span className="font-medium">€{(parseInt(formData.childrenCount) || 0) * (service.priceVariants.find(v => v.label.includes('Child'))?.priceNumeric || 0)}</span>
+                          </div>
+                        )}
+                        <div className="flex justify-between items-center pt-2 border-t">
+                          <span className="font-semibold">Total Price</span>
+                          <span className="text-2xl font-bold text-primary">{getTotalPriceDisplay()}</span>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex justify-between items-center pt-4 border-t">
+                        <span className="font-semibold">Total Price</span>
+                        <span className="text-2xl font-bold text-primary">{calculateRegularServiceTotal()}</span>
+                      </div>
+                    )}
                   </div>
                 </CardContent>
               </Card>

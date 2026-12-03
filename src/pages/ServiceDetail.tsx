@@ -3,6 +3,7 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Clock, MapPin, Check, ArrowRight, ArrowLeft, Users, ChevronDown } from 'lucide-react';
 import { getServiceById } from '@/data/services';
+import { useLanguage } from '@/contexts/LanguageContext';
 import MapItinerary from '@/components/MapItinerary';
 import ImageGallery from '@/components/ImageGallery';
 import { Input } from '@/components/ui/input';
@@ -11,15 +12,22 @@ import { Label } from '@/components/ui/label';
 const ServiceDetail = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { language } = useLanguage();
   const service = getServiceById(id || '');
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [selectedVariant, setSelectedVariant] = useState(service?.variants?.[0]);
   const [showVariantsDropdown, setShowVariantsDropdown] = useState(false);
+  const [personsCount, setPersonsCount] = useState<number>(1);
 
   const currentPrice = selectedVariant?.price || service?.price;
-  const currentDescription = selectedVariant?.description || service?.description;
+  const currentDescription = selectedVariant
+    ? (language === 'fr' ? selectedVariant.descriptionFr || selectedVariant.description : selectedVariant.description)
+    : (language === 'fr' ? service?.descriptionFr || service?.description : service?.description);
   const currentDuration = selectedVariant?.duration || service?.duration;
-  const currentInclusions = selectedVariant?.inclusions || service?.inclusions;
+  const currentInclusions = selectedVariant
+    ? (language === 'fr' ? selectedVariant.inclusionsFr || selectedVariant.inclusions : selectedVariant.inclusions)
+    : (language === 'fr' ? service?.inclusionsFr || service?.inclusions : service?.inclusions);
+  const currentExclusions = language === 'fr' ? service?.exclusionsFr || service?.exclusions : service?.exclusions;
 
   const otherVariants = service?.variants?.filter(v => v.id !== selectedVariant?.id) || [];
 
@@ -31,6 +39,16 @@ const ServiceDetail = () => {
       total += variant.priceNumeric * qty;
     });
     return total;
+  };
+
+  const extractNumericPrice = (priceString: string): number => {
+    const match = priceString.match(/€(\d+(?:\.\d+)?)/);
+    return match ? parseFloat(match[1]) : 0;
+  };
+
+  const calculateSingleServiceTotal = (): number => {
+    const numericPrice = extractNumericPrice(currentPrice);
+    return numericPrice * personsCount;
   };
 
   const handleQuantityChange = (index: number, value: string) => {
@@ -70,7 +88,9 @@ const ServiceDetail = () => {
         {/* Title */}
         <div className="mb-8">
           <h1 className="text-4xl md:text-5xl font-bold mb-4">
-            {selectedVariant?.label || service.title}
+            {selectedVariant
+              ? (language === 'fr' ? selectedVariant.labelFr || selectedVariant.label : selectedVariant.label)
+              : (language === 'fr' ? service.titleFr || service.title : service.title)}
           </h1>
           <div className="flex items-center gap-6 text-muted-foreground">
             <div className="flex items-center gap-2">
@@ -92,6 +112,7 @@ const ServiceDetail = () => {
               <ImageGallery
                 images={[service.image, ...(service.gallery || [])]}
                 title={service.title}
+                disableAutoplay={service.id === 'hot-air-balloon' || service.id === 'agafay-overnight'}
               />
             </div>
           )}
@@ -102,6 +123,10 @@ const ServiceDetail = () => {
                 src={service.image}
                 alt={service.title}
                 className="w-full h-96 object-cover rounded-2xl shadow-elegant"
+                loading="lazy"
+                decoding="async"
+                width="800"
+                height="600"
               />
             </div>
           )}
@@ -149,9 +174,30 @@ const ServiceDetail = () => {
                 </div>
               ) : (
                 <div className="mb-6">
-                  <div className="text-sm text-muted-foreground mb-2">From</div>
-                  <div className="text-4xl font-bold text-primary">{currentPrice}</div>
-                  <div className="text-sm text-muted-foreground">per person</div>
+                  <div className="text-sm text-muted-foreground mb-2">Price Per Person</div>
+                  <div className="text-4xl font-bold text-primary mb-4">{currentPrice}</div>
+
+                  <div className="space-y-3 mb-4">
+                    <Label htmlFor="persons-count" className="text-sm">Number of Persons</Label>
+                    <div className="relative">
+                      <Users className="absolute left-3 top-3 w-4 h-4 text-muted-foreground" />
+                      <Input
+                        id="persons-count"
+                        type="number"
+                        min="1"
+                        value={personsCount}
+                        onChange={(e) => setPersonsCount(Math.max(1, parseInt(e.target.value) || 1))}
+                        className="pl-9"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="bg-primary/10 rounded-lg p-4 mb-4">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-sm">Total Price</span>
+                      <span className="text-2xl font-bold text-primary">€{calculateSingleServiceTotal()}</span>
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -163,7 +209,7 @@ const ServiceDetail = () => {
                   </Button>
                 </Link>
               ) : (
-                <Link to={`/checkout/${service.id}`} className="block mb-4">
+                <Link to={`/checkout/${selectedVariant?.id || service.id}`} className="block mb-4">
                   <Button className="w-full" size="lg">
                     Book Now
                     <ArrowRight className="w-5 h-5" />
@@ -175,7 +221,8 @@ const ServiceDetail = () => {
                 <div className="relative mb-4">
                   <button
                     onClick={() => setShowVariantsDropdown(!showVariantsDropdown)}
-                    className="w-full px-4 py-2 bg-muted hover:bg-muted/80 rounded-lg transition-colors flex items-center justify-between"
+                    className="w-full px-4 py-2 bg-muted hover:bg-muted/80 rounded-lg transition-colors flex items-center justify-between animate-pulse-attention"
+                    style={{ animation: 'pulse-attention 2s infinite' }}
                   >
                     <span className="text-sm font-medium">Discover Other Variations</span>
                     <ChevronDown
@@ -212,8 +259,14 @@ const ServiceDetail = () => {
               <div className="space-y-4 pt-4 border-t border-border">
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">Duration</span>
-                  <span className="font-semibold">{currentDuration}</span>
+                  <span className="font-semibold">{currentDuration.split('|')[0].trim()}</span>
                 </div>
+                {currentDuration.includes('Departure') && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Departure</span>
+                    <span className="font-semibold">{currentDuration.split('Departure at ')[1]}</span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">Location</span>
                   <span className="font-semibold">{service.location}</span>
@@ -270,11 +323,11 @@ const ServiceDetail = () => {
             </ul>
           </div>
 
-          {service.exclusions && service.exclusions.length > 0 && (
+          {currentExclusions && currentExclusions.length > 0 && (
             <div>
               <h2 className="text-3xl font-bold mb-4">What's NOT Included</h2>
               <ul className="space-y-3">
-                {service.exclusions.map((exclusion, index) => (
+                {currentExclusions.map((exclusion, index) => (
                   <li key={index} className="flex items-start gap-3">
                     <span className="w-6 h-6 flex items-center justify-center flex-shrink-0 mt-0.5 text-muted-foreground">✕</span>
                     <span className="text-lg text-muted-foreground">{exclusion}</span>

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -6,9 +7,12 @@ import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Mail, Phone, MapPin, Clock } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { useTranslate } from '@/hooks/useTranslate';
 
 const Contact = () => {
+  const { t } = useTranslate();
   const { toast } = useToast();
+  const navigate = useNavigate();
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -26,44 +30,64 @@ const Contact = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    // Validate required fields
+    if (!formData.name || !formData.email || !formData.message) {
+      toast({
+        title: 'Missing Information',
+        description: 'Please fill in all required fields.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
-      const formSubmitUrl = 'https://formsubmit.co/aitaliyassir55@gmail.com';
-      
-      const response = await fetch(formSubmitUrl, {
+      const accessKey = import.meta.env.VITE_WEB3FORMS_ACCESS_KEY;
+      if (!accessKey) {
+        throw new Error('VITE_WEB3FORMS_ACCESS_KEY is missing');
+      }
+
+      // EMAIL CONFIGURATION: Web3Forms API integration
+      // All form submissions are sent to office@oussaidtourisme.com
+      const web3formsApiUrl = 'https://api.web3forms.com/submit';
+
+      const submissionData = {
+        access_key: accessKey,
+        email_to: 'office@oussaidtourisme.com',
+        subject: 'New Contact Form Submission - Oussaid Tourism',
+        ...formData,
+      };
+
+      const response = await fetch(web3formsApiUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Accept': 'application/json',
         },
-        body: JSON.stringify({
-          ...formData,
-          _subject: 'New Contact Form Submission - Oussaid Tourism',
-          _template: 'table',
-        }),
+        body: JSON.stringify(submissionData),
       });
 
-      if (response.ok) {
-        toast({
-          title: 'Message Sent!',
-          description: 'Thank you for contacting us. We\'ll get back to you soon!',
-        });
-        setFormData({ name: '', email: '', phone: '', message: '' });
+      const result = await response.json();
+
+      if (response.ok && result.success) {
+        navigate('/thank-you', { state: { formData } });
       } else {
+        console.error('Web3Forms response:', result);
         toast({
-          title: 'Submission Error',
-          description: 'There was a problem sending your message. Please try again.',
+          title: t('contact.submissionError'),
+          description: t('contact.submissionErrorDesc'),
           variant: 'destructive',
         });
+        setIsSubmitting(false);
       }
     } catch (error) {
+      console.error('Contact form submission error:', error);
       toast({
-        title: 'Error',
-        description: 'Failed to send message. Please try again or contact us directly.',
+        title: t('contact.error'),
+        description: t('contact.errorDesc'),
         variant: 'destructive',
       });
-    } finally {
       setIsSubmitting(false);
     }
   };
@@ -72,9 +96,9 @@ const Contact = () => {
     <div className="min-h-screen pt-24 pb-20">
       <div className="container mx-auto px-4">
         <div className="text-center mb-12">
-          <h1 className="text-5xl font-bold mb-4">Get in Touch</h1>
+          <h1 className="text-5xl font-bold mb-4">{t('contact.title')}</h1>
           <p className="text-xl text-muted-foreground max-w-2xl mx-auto">
-            Have questions or ready to book your adventure? We'd love to hear from you!
+            {t('contact.subtitle')}
           </p>
         </div>
 
@@ -88,9 +112,10 @@ const Contact = () => {
                     <MapPin className="w-6 h-6 text-primary" />
                   </div>
                   <div>
-                    <h3 className="font-semibold mb-2">Visit Us</h3>
+                    <h3 className="font-semibold mb-2">{t('contact.visitUs')}</h3>
                     <p className="text-muted-foreground">
-                      Marrakech Medina<br />
+                      18 Yacoub El Mansour Street<br />
+                      Next to Majorelle Gardens<br />
                       Marrakech, Morocco
                     </p>
                   </div>
@@ -105,7 +130,7 @@ const Contact = () => {
                     <Phone className="w-6 h-6 text-secondary" />
                   </div>
                   <div>
-                    <h3 className="font-semibold mb-2">Call Us</h3>
+                    <h3 className="font-semibold mb-2">{t('common.phone')}</h3>
                     <a href="tel:+212707704981" className="text-muted-foreground hover:text-primary transition-colors">
                       +212 707-704981
                     </a>
@@ -121,9 +146,9 @@ const Contact = () => {
                     <Mail className="w-6 h-6 text-primary" />
                   </div>
                   <div>
-                    <h3 className="font-semibold mb-2">Email Us</h3>
-                    <a href="mailto:obenhadya@gmail.com" className="text-muted-foreground hover:text-primary transition-colors">
-                      obenhadya@gmail.com
+                    <h3 className="font-semibold mb-2">{t('contact.emailUs')}</h3>
+                    <a href="mailto:office@oussaidtourisme.com" className="text-muted-foreground hover:text-primary transition-colors">
+                      office@oussaidtourisme.com
                     </a>
                   </div>
                 </div>
@@ -137,11 +162,10 @@ const Contact = () => {
                     <Clock className="w-6 h-6 text-secondary" />
                   </div>
                   <div>
-                    <h3 className="font-semibold mb-2">Working Hours</h3>
+                    <h3 className="font-semibold mb-2">{t('contact.hours')}</h3>
                     <p className="text-muted-foreground">
-                      Mon-Fri: 8:00 - 18:00<br />
-                      Sat: 8:00 - 13:00<br />
-                      Sun: Day off
+                      {t('contact.available24_7')}<br />
+                      Round-the-clock service
                     </p>
                   </div>
                 </div>
@@ -153,12 +177,12 @@ const Contact = () => {
           <div className="lg:col-span-2">
             <Card>
               <CardHeader>
-                <CardTitle>Send Us a Message</CardTitle>
+                <CardTitle>{t('contact.form')}</CardTitle>
               </CardHeader>
               <CardContent>
                 <form onSubmit={handleSubmit} className="space-y-6">
                   <div className="space-y-2">
-                    <Label htmlFor="name">Your Name *</Label>
+                    <Label htmlFor="name">{t('common.name')} *</Label>
                     <Input
                       id="name"
                       name="name"
@@ -170,7 +194,7 @@ const Contact = () => {
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="email">Email Address *</Label>
+                    <Label htmlFor="email">{t('common.email')} *</Label>
                     <Input
                       id="email"
                       name="email"
@@ -183,7 +207,7 @@ const Contact = () => {
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="phone">Phone Number</Label>
+                    <Label htmlFor="phone">{t('common.phone')}</Label>
                     <Input
                       id="phone"
                       name="phone"
@@ -195,7 +219,7 @@ const Contact = () => {
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="message">Your Message *</Label>
+                    <Label htmlFor="message">{t('common.message')} *</Label>
                     <Textarea
                       id="message"
                       name="message"
@@ -208,7 +232,7 @@ const Contact = () => {
                   </div>
 
                   <Button type="submit" className="w-full" size="lg" disabled={isSubmitting}>
-                    {isSubmitting ? 'Sending...' : 'Send Message'}
+                    {isSubmitting ? t('common.loading') : t('contact.sendMessage')}
                   </Button>
                 </form>
               </CardContent>
@@ -219,14 +243,14 @@ const Contact = () => {
         {/* Map Section */}
         <div className="mt-16 rounded-2xl overflow-hidden shadow-elegant">
           <iframe
-            src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3397.431668947889!2d-7.989844884893855!3d31.630693181321847!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0xdafee8d96179e51%3A0x5950b6534f87adb8!2sMarrakech%2C%20Morocco!5e0!3m2!1sen!2sus!4v1647123456789!5m2!1sen!2sus"
+            src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3396.5286!2d-7.9967!3d31.6295!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0xdafee8d96179e51%3A0x1a2b3c4d5e6f7g8h!2s18%20Yacoub%20El%20Mansour%20Street%2C%20Marrakech%2C%20Morocco!5e0!3m2!1sen!2sus!4v1647123456789"
             width="100%"
             height="450"
             style={{ border: 0 }}
             allowFullScreen
             loading="lazy"
             referrerPolicy="no-referrer-when-downgrade"
-            title="Oussaid Tourism Location"
+            title="Oussaid Tourism Location - 18 Yacoub El Mansour Street, Majorelle Gardens"
           />
         </div>
       </div>
